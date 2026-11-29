@@ -1,0 +1,325 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+% The preceding line is only needed to identify funding in the first footnote. If that is unneeded, please comment it out.
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\begin{document}
+
+\title{An Open High-Frequency Telemetry Dataset from Porto's Public Transit System for Urban Mobility and Machine Learning Benchmarks}
+
+%\author{\IEEEauthorblockN{1\textsuperscript{st} Rui Borges}
+%\IEEEauthorblockA{
+%\textit{Faculty of Engineering}\\
+%\textit{University of Porto}\\
+%Porto, Portugal \\
+%\texttt{up202207475@up.pt}}
+%\and
+%\IEEEauthorblockN{2\textsuperscript{nd} Francisco Sousa}
+%\IEEEauthorblockA{
+%\textit{Faculty of Engineering}\\
+%\textit{University of Porto}\\
+%Porto, Portugal \\
+%\texttt{up202108715@up.pt}}
+%\and
+%\IEEEauthorblockN{3\textsuperscript{rd} Lucas Alfonsi}
+%\IEEEauthorblockA{
+%\textit{Faculty of Engineering}\\
+%\textit{University of Porto}\\
+%Porto, Portugal \\
+%\texttt{up202207410@up.pt}}
+%\and[\hfill\break\hspace*{0.34\textwidth}]
+%\IEEEauthorblockN{4\textsuperscript{th} Martim Moniz}
+%\IEEEauthorblockA{\textit{Faculty of Engineering} \\
+%\textit{University of Porto}\\
+%Porto, Portugal \\
+%up202206958@g.uporto.pt}
+%}
+
+\maketitle
+
+\begin{abstract}
+Machine learning models for bus arrival-time prediction, delay forecasting, and service reliability analysis require historical vehicle trajectories matched to planned timetables. However, public transit APIs rarely provide both: live feeds return only current vehicle positions without saving history, and live operational trip identifiers often differ from static General Transit Feed Specification (GTFS) exports. This paper describes the collection, schedule-matching pipeline, and empirical analysis of an open bus telemetry dataset for Sociedade de Transportes Colectivos do Porto (STCP), collected across 20 active observation days between October~15 and November~5, 2026. We deploy a lightweight 10-second polling service on a free-tier cloud virtual machine to capture live snapshots from Porto's FIWARE NGSI-v2 Context Broker, followed by a memory-bounded (800~MB) DuckDB pipeline that processes the data day by day. Using a two-step trip-matching rule, closest-ping stop-arrival detection, and midnight time-wrap correction, the pipeline links 98.93\% of deduplicated GPS pings to scheduled GTFS trips. The resulting dataset contains 3,172,919 stop-annotated GPS pings, 2,111,513 stop-arrival events, and 71,618 distinct executed trips across 71 routes and 432 active buses, released as Zstandard-compressed Parquet files. Across the network, 72.4\% of stop arrivals occur behind schedule, with an overall mean delay of $4.66\text{ min}$ (median $2.88\text{ min}$), and circular inner-city lines suffer substantially larger delays than radial routes.
+\end{abstract}
+
+\begin{IEEEkeywords}
+public transit, vehicle telemetry, GTFS matching, urban mobility, schedule adherence, benchmark dataset
+\end{IEEEkeywords}
+
+\section{Introduction}
+Reliable prediction of bus arrival times, en-route delay growth, and headway regularity is central to intelligent transportation systems and passenger information services~\cite{catsetal2011,moreira2015improving,moreira2016predicting}. Machine learning models for these tasks---such as gradient-boosted trees, recurrent neural networks, and graph-based traffic predictors---require large historical datasets in which frequent GPS observations are paired with planned timetables and stop sequences~\cite{yu2011bus,altinkaya2013urban,mazloumi2010using}.
+
+Although many transit agencies publish real-time Automatic Vehicle Location (AVL) feeds, these endpoints are designed for live passenger displays rather than long-term storage: each API request returns only the current snapshot of active buses and discards earlier positions~\cite{fiware_ngsiv2}. Meanwhile, static General Transit Feed Specification (GTFS) files describe planned routes, stops, and schedules without recording when buses actually arrived~\cite{gtfs_spec}. Combining these two sources into a clean historical dataset presents four practical challenges:
+\begin{enumerate}
+    \item \emph{No Historical Retention:} Continuous polling must run reliably every few seconds for weeks without exceeding low-cost or free-tier cloud resource limits.
+    \item \emph{Mismatched Trip Identifiers:} Live telemetry uses operational day-type codes and schedule tags that differ from those in published static GTFS files.
+    \item \emph{Stop-Arrival Detection:} Periodic GPS pings capture moving buses along streets rather than exact door-open timestamps at bus stops.
+    \item \emph{Midnight Rollover:} Late-night GTFS schedules continue past \texttt{24:00:00}, whereas real-time GPS clocks reset to \texttt{00:00:00}, creating artificial 24-hour errors in naive delay subtractions.
+\end{enumerate}
+
+To solve these issues, we created and released an open, schedule-matched bus telemetry dataset for Sociedade de Transportes Colectivos do Porto (STCP), Porto's municipal bus operator. Using Porto Digital's FIWARE NGSI-v2 Context Broker sampled every $10\text{ s}$ from October~15 to November~5, 2026, together with an out-of-core DuckDB processing pipeline~\cite{raasveldt2019duckdb}, we produced a structured corpus covering 20 active service days.
+
+Our main contributions are:
+\begin{itemize}
+    \item \textbf{Lightweight Collection and Out-of-Core Processing:} We combine a low-footprint $10\text{ s}$ cloud polling service with a day-by-day DuckDB pipeline that joins multi-week telemetry to GTFS tables within an $800\text{ MB}$ RAM ceiling.
+    \item \textbf{Two-Step GTFS Matching and Stop-Arrival Inference:} We introduce a simple, interpretable two-step trip-matching method (linking 98.93\% of GPS pings to scheduled trips) along with closest-ping stop detection and midnight wraparound correction.
+    \item \textbf{Three Interoperable Benchmark Tables:} We publish Zstandard-compressed Apache Parquet tables covering stop-arrival events ($2{,}111{,}513$ rows), trip summaries ($71{,}618$ distinct trips), and stop-annotated GPS pings ($3{,}172{,}919$ rows) across $71$ routes and $432$ buses.
+    \item \textbf{Empirical Analysis and ML Task Formulations:} We report network-wide punctuality, hourly rush-hour patterns, delay growth along trips, and the most delayed routes, and outline three machine learning tasks directly supported by the released data.
+\end{itemize}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{fig1_architecture.png}
+    \caption{End-to-end pipeline separating continuous 10-second cloud telemetry collection (Stage~I) from memory-bounded ($800\text{ MB}$) day-by-day GTFS matching in DuckDB (Stage~II), producing three Zstandard-compressed Parquet benchmark tables.}
+    \label{fig:architecture}
+\end{figure*}
+
+\section{Data Sources and Telemetry Collection}
+Our pipeline separates live data capture from offline schedule matching, as shown in Fig.~\ref{fig:architecture}. Keeping collection simple and stateless avoids database bottlenecks during 10-second polling and lets us re-run or adjust schedule matching offline at any time.
+
+\subsection{Live Telemetry and Static GTFS Schedules}
+Live vehicle positions come from Porto Digital's Urban Platform FIWARE Context Broker~\cite{porto_urban_platform} via its NGSI-v2 endpoint (\path{/v2/entities?q=vehicleType==bus&limit=1000})~\cite{fiware_ngsiv2}. Each JSON vehicle record contains a unique URN carrying the bus fleet ID (\path{urn:ngsi-ld:Vehicle:porto:stcp:bus:<fleet_id>}), an ISO~8601 observation timestamp, WGS~84 GPS coordinates (\texttt{lon}, \texttt{lat}), instantaneous speed (km/h), compass bearing, and operator annotation tags for the route, direction (\texttt{0} or \texttt{1}), and operational \texttt{trip\_id}. When an upstream record omits its observation timestamp, the collector falls back to the UTC request time.
+
+Planned timetables come from STCP's static GTFS export (feed version \texttt{202609010910}, covering scheduled dates \texttt{20260901}--\texttt{20260923})~\cite{gtfs_spec}. This export contains 71 routes, 2,548 stops with coordinates, 12,523 scheduled trips, 456,684 scheduled stop times, and 92,337 route shape points. Because the static GTFS file was published in September---several weeks before our October--November collection window---live operational trip IDs do not always match the static GTFS table directly.
+
+\subsection{Continuous Cloud Collection}
+Because the FIWARE broker only serves current bus positions and keeps no history, we deployed an unattended collector on a Google Cloud Platform (GCP) Always Free \texttt{e2-micro} virtual machine (\texttt{us-central1-a}, Debian~12, $30\text{ GB}$ standard persistent disk) managed as a \texttt{systemd} background service with automatic restart on failure.
+
+Every $10\text{ s}$ (up to $8{,}640$ snapshots per day), the collector queries the broker with a $10\text{ s}$ HTTP timeout, extracts the nine core fields (\texttt{timestamp}, \texttt{fleet\_id}, \texttt{route}, \texttt{direction}, \texttt{trip\_id}, \texttt{lon}, \texttt{lat}, \texttt{speed}, and \texttt{bearing}), and writes each snapshot as a gzip-compressed NDJSON file. To avoid hammering the server during outages, if five or more consecutive requests fail or return empty payloads, the collector pauses for $\min(60, 10 \times \text{errors})$ seconds before retrying.
+
+Files are saved in UTC date/hour folders (\path{year=YYYY/month=MM/day=DD/hour=HH}), using roughly $35\text{ MB}$ of compressed disk space per full service day. Between October~15 and November~5, 2026, the service recorded 20 active observation days (with an upstream collection gap from October~30 to November~1, and one isolated arrival recorded on October~31). This gap was caused by a malfunction of the upstream FIWARE API on those days, which returned repeated, unchanged vehicle records instead of fresh positions. Because these records are identical, they were removed by the deduplication step of the processing pipeline (Section~\ref{sec:day_processing}), so data from these days was not used in the released dataset.
+
+\section{Schedule Matching and Stop-Arrival Inference}
+
+\subsection{Day-by-Day Out-of-Core Processing}\label{sec:day_processing}
+Unpacking more than a hundred thousand gzipped snapshot files into memory at once would easily exhaust RAM on a standard laptop or small server. Instead, we run an out-of-core pipeline using an embedded disk-backed DuckDB engine~\cite{raasveldt2019duckdb} capped at $800\text{ MB}$ of RAM with two worker threads.
+
+The static GTFS tables (\texttt{routes}, \texttt{trips}, \texttt{stops}, and \texttt{stop\_times}) are loaded once at startup, and raw telemetry is processed one UTC day at a time:
+\begin{enumerate}
+    \item \emph{Streaming Decompression:} All hourly \texttt{.ndjson.gz} files for a single day are streamed sequentially into one temporary NDJSON file, ingested into DuckDB, and immediately deleted.
+    \item \emph{Cleaning and Deduplication:} Identical repeated pings (for example, from parked or stationary buses) are removed, along with records missing a \texttt{trip\_id} or reporting invalid $(0, 0)$ coordinates.
+    \item \emph{Local Time Conversion and Midnight Buffer:} UTC timestamps are converted to Porto local time (\texttt{Europe/Lisbon}, handling the October daylight-saving change). To ensure trips that run past \texttt{00:00}~UTC are not split across files, each daily load includes a $\pm 2\text{ h}$ buffer before and after the target date.
+\end{enumerate}
+
+\subsection{Two-Step GTFS Trip Matching}
+Operational \texttt{trip\_id} strings broadcast by STCP buses follow a structured format such as \texttt{107\_0\_1|291|D1|T1|N11}. Splitting this string on underscores and pipes extracts five useful components: the route (\texttt{107}), direction (\texttt{1}), day type (\texttt{D1}), and two trailing version tags (\texttt{T1} and \texttt{N11}).
+
+Joining live \texttt{trip\_id} values directly to the static GTFS \texttt{trips} table fails for two reasons:
+\begin{itemize}
+    \item \emph{Day-Type Code Mismatch:} On regular weekdays, live buses report day type \texttt{D1}, whereas the static GTFS feed labels those exact weekday services as \texttt{D6}.
+    \item \emph{Schedule Revisions:} Minor timetable updates between September and October altered the trailing version tags (\texttt{T1|N11}) or block numbers (\texttt{291}) on several routes.
+\end{itemize}
+
+To solve this reliably, we first replace live day code \texttt{D1} with \texttt{D6} (leaving \texttt{D2}, \texttt{D3}, and \texttt{D6} unchanged), and compare each bus's first observed GPS timestamp on a trip against the scheduled start times in GTFS. As illustrated in Fig.~\ref{fig:matching}, matching then proceeds in two steps using a 45-minute ($2{,}700\text{ s}$) start-time tolerance:
+\begin{enumerate}
+    \item \textbf{Step~1 (Exact Tag Match):} Match the live trip to a GTFS trip sharing all five components (route, direction, mapped day type, and both trailing tags) whose scheduled start time is within $\pm 45\text{ min}$ of the bus's first GPS ping.
+    \item \textbf{Step~2 (Nearest Start-Time Fallback):} For any trip not matched in Step~1 (typically due to updated trailing tags), match on route, direction, and mapped day type alone, and select the GTFS trip whose scheduled start time is closest to the bus's first GPS ping, provided the difference is within $\pm 45\text{ min}$.
+\end{enumerate}
+Across all $3{,}172{,}919$ deduplicated GPS pings, this two-step rule matched $3{,}139{,}075$ pings ($98.93\%$) to a valid GTFS schedule.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{fig2_matching_arrival.png}
+    \caption{Two-step GTFS trip-matching cascade and closest-ping stop-arrival detection workflow.}
+    \label{fig:matching}
+\end{figure}
+
+\subsection{Detecting Stop Arrivals from GPS Pings}
+Because live telemetry reports GPS coordinates every $10\text{ s}$ rather than explicit door-open signals at stops, we infer stop arrivals using spatial proximity. Each matched trip execution (identified by date, \texttt{fleet\_id}, and \texttt{trip\_id}) is joined with its ordered list of scheduled stops from GTFS \texttt{stop\_times} and \texttt{stops}. For every GPS ping $(\phi_i, \lambda_i)$ and scheduled stop $(\phi_k, \lambda_k)$ on that trip, we compute the Haversine distance in meters:
+\begin{equation}
+\begin{aligned}
+    d_{\text{Hav}} = 2 R \arcsin\!\Big(&\Big[\sin^2\!\Big(\tfrac{\phi_k - \phi_i}{2}\Big) \\
+    &+ \cos\phi_i \cos\phi_k \sin^2\!\Big(\tfrac{\lambda_k - \lambda_i}{2}\Big)\Big]^{1/2}\Big),
+\end{aligned}
+\end{equation}
+where $R = 6{,}371{,}000\text{ m}$ is Earth's mean radius (with angles converted to radians).
+
+A bus passing a stop typically produces several 10-second pings nearby. We keep pings within $150.0\text{ m}$ of the stop---a radius wide enough to tolerate urban GPS jitter and $10\text{ s}$ travel gaps at $50\text{ km/h}$ ($\sim 140\text{ m}$)---and select the single closest ping to represent the stop arrival. Across all $2{,}111{,}513$ detected arrivals, the chosen ping is on average $46.53\text{ m}$ from the stop pole (median $31.30\text{ m}$).
+
+\subsection{Delay Calculation and Punctuality Categories}
+Arrival delay is computed as the difference between observed arrival time and scheduled arrival time in seconds: $\Delta t = t_{\text{actual}} - t_{\text{sched}}$. In GTFS timetables, trips that run after midnight use times past \texttt{24:00:00} (for example, \texttt{24:15:00} for 00:15~AM), whereas GPS timestamps reset to \texttt{00:15:00}. To fix this rollover, if $\Delta t < -43{,}200\text{ s}$ ($-12\text{ h}$), we add $86{,}400\text{ s}$ ($24\text{ h}$); if $\Delta t > +43{,}200\text{ s}$, we subtract $86{,}400\text{ s}$.
+
+Each stop arrival is tagged with a binary flag (\texttt{is\_late}, true when $\Delta t > 0$) and grouped into four standard punctuality categories:
+\begin{itemize}
+    \item \textbf{Early:} $\Delta t < -60\text{ s}$ (more than $1\text{ min}$ early);
+    \item \textbf{On Time:} $-60\text{ s} \le \Delta t \le 180\text{ s}$ ($1\text{ min}$ early to $3\text{ min}$ late);
+    \item \textbf{Late:} $180\text{ s} < \Delta t \le 600\text{ s}$ ($3$ to $10\text{ min}$ late);
+    \item \textbf{Severely Late:} $\Delta t > 600\text{ s}$ (more than $10\text{ min}$ late).
+\end{itemize}
+
+SQL window functions ordered by \texttt{stop\_sequence} also attach the previous stop (\texttt{last\_stop}), next stop (\texttt{next\_stop}), and final terminus (\texttt{final\_stop}) to each arrival. Finally, each raw GPS ping is matched to the most recent stop arrival that occurred at or before that ping's timestamp, linking $3{,}099{,}600$ of $3{,}172{,}919$ pings ($97.69\%$) to their running delay status.
+
+\section{Dataset Structure and Empirical Characterization}
+
+\subsection{Multi-Granular Relational Schema}
+Daily Parquet partitions are merged into three Zstandard-compressed Apache Parquet tables~\cite{apache_parquet} (alongside CSV previews and JSON metadata) covering stop arrivals, full trips, and individual GPS pings (Table~\ref{tab:schema}).
+
+\begin{table}[htbp]
+\caption{Released Benchmark Tables and Storage Characteristics}
+\label{tab:schema}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}llrrl@{}}
+\toprule
+\textbf{Dataset Table} & \textbf{Granularity} & \textbf{Rows} & \textbf{Cols} & \textbf{Size (Zstd)} \\
+\midrule
+\texttt{stcp\_stop\_arrivals} & Stop arrival & 2,111,513 & 32 & 46.0 MB \\
+\texttt{stcp\_trip\_summaries} & Trip summary & 71,901$^\dagger$ & 24 & 3.0 MB \\
+\texttt{stcp\_enriched\_telemetry} & GPS ping & 3,172,919 & 24 & 96.7 MB \\
+\bottomrule
+\end{tabular}%
+}
+\par\vspace{3pt}\raggedright\scriptsize
+$^\dagger$Represents 71,618 unique \texttt{trip\_execution\_id} keys; 283 rows reflect the $\pm 2\text{ h}$ UTC-day partition overlap for cross-midnight services.
+\end{table}
+
+\begin{enumerate}
+    \item \texttt{stcp\_stop\_arrivals.parquet}: One row per inferred stop arrival, keyed by \texttt{trip\_execution\_id}, containing route and stop metadata, coordinates, previous/next/terminus stops, scheduled and actual times, distance to stop, speed, signed delay, and punctuality labels.
+    \item \texttt{stcp\_trip\_summaries.parquet}: One row per executed trip summarizing origin and terminus names, scheduled vs.\ actual start and end times, \texttt{start\_delay\_seconds}, \texttt{final\_delay\_seconds}, average and maximum delay, terminus punctuality, and \texttt{stops\_observed}.
+    \item \texttt{stcp\_enriched\_telemetry.parquet}: All deduplicated 10-second GPS pings (\texttt{lat}, \texttt{lon}, \texttt{speed\_kmh}, \texttt{bearing}) enriched with the most recently passed stop and current running delay.
+\end{enumerate}
+
+\subsection{Overall Punctuality and Delay Accumulation}
+Table~\ref{tab:corpus_summary} summarizes the dataset across all 20 active observation days. Overall, buses arrive behind schedule on 72.4\% of stop calls, with a mean delay of $4.66\text{ min}$ (standard deviation $15.67\text{ min}$) and a median delay of $2.88\text{ min}$~\cite{mazloumi2010using}. Half of all arrivals fall between $-0.38\text{ min}$ ($P_{25}$) and $+8.17\text{ min}$ ($P_{75}$), while the outer tails reach $-5.20\text{ min}$ ($P_{10}$) and $+16.83\text{ min}$ ($P_{90}$).
+
+Across the four punctuality groups, only 29.2\% of arrivals are within the $[-1, +3]\text{ min}$ on-time window. Another 21.6\% arrive early ($<-1\text{ min}$), 29.0\% arrive late ($+3$ to $+10\text{ min}$), and 20.1\% arrive severely late ($>+10\text{ min}$).
+
+Comparing the start and end of each trip (averaging $29.4$ observed stops per trip) shows clear delay buildup along routes: trips depart their first stop with an average delay of $+2.79\text{ min}$ (median $+1.12\text{ min}$) and reach their final terminus with an average delay of $+5.66\text{ min}$ (median $+4.07\text{ min}$), where 71.6\% finish late and only 20.7\% arrive on time.
+
+\begin{table}[htbp]
+\caption{Corpus-Wide Statistical Summary (Oct~15--Nov~5, 2026)}
+\label{tab:corpus_summary}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lr@{}}
+\toprule
+\textbf{Metric} & \textbf{Observed Value} \\
+\midrule
+Active observation days & 20 days \\
+Total deduplicated GPS pings & 3,172,919 \\
+GTFS-matched / stop-annotated pings & 98.93\% / 97.69\% \\
+Total inferred stop-arrival events & 2,111,513 \\
+Distinct trip executions (\texttt{trip\_execution\_id}) & 71,618 \\
+Distinct active routes & 71 \\
+Active fleet (matched arrivals / telemetry) & 432 / 433 \\
+Mean / median CPA capture distance & 46.53 / 31.30 m \\
+Mean / SD arrival delay & 4.66 / 15.67 min \\
+Delay quantiles ($P_{10}$ / $P_{25}$ / $P_{50}$) & -5.20 / -0.38 / 2.88 min \\
+Delay quantiles ($P_{75}$ / $P_{90}$) & 8.17 / 16.83 min \\
+Overall late arrivals ($\Delta t > 0$) & 72.4\% \\
+Punctuality (Early / On-Time / Late / Sev.\ Late) & 21.6 / 29.2 / 29.0 / 20.1\% \\
+Origin mean / median start delay & 2.79 / 1.12 min \\
+Terminus mean / median final delay & 5.66 / 4.07 min \\
+Terminus on-time / late rate & 20.7\% / 71.6\% \\
+Mean observed stops per executed trip & 29.4 \\
+Mean instantaneous telemetry speed & 4.36 km/h \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Diurnal and Calendar Service Dynamics}
+Grouping stop arrivals by local hour of day shows clear rush-hour patterns (Fig.~\ref{fig:diurnal}). During late-night service (00:00--04:59, $8{,}236$--$11{,}106$ arrivals/hour), mean delays remain low ($0.55$--$1.68\text{ min}$; median $0.28$--$0.82\text{ min}$). At 05:00, as early trips run on empty streets, the mean delay dips slightly negative ($-1.22\text{ min}$).
+
+During the morning commute (08:00--09:59, over $140{,}000$ arrivals/hour), mean delay rises to $+5.96\text{ min}$ at 09:00 (median $+4.30\text{ min}$, 74.7\% late), levels off around $4.57$--$5.34\text{ min}$ at midday (10:00--15:59), and hits its highest point during the evening rush at 18:00 with a mean delay of $+7.39\text{ min}$ and median of $+5.00\text{ min}$ ($139{,}629$ arrivals). After 20:00, mean delay drops toward $1.35\text{ min}$ by 23:00, though late-arrival rates remain high ($74.3$--$79.6\%$ from 21:00 to 23:59) because late-evening schedules have tighter recovery margins.
+
+Comparing weekdays and weekends, weekdays account for $1{,}770{,}153$ arrivals ($59{,}592$ trips) with a mean delay of $4.62\text{ min}$ (median $2.98\text{ min}$, $71.4\%$ late). Weekends account for $341{,}360$ arrivals ($12{,}026$ trips) with a slightly higher mean delay of $4.86\text{ min}$ and higher late share ($77.7\%$) despite a lower median ($2.48\text{ min}$), pointing to occasional severe disruptions when service frequency is lower.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{fig3_diurnal_delay.png}
+    \caption{Hourly mean and median arrival delay alongside observed stop-arrival counts across 24 local service hours (\texttt{Europe/Lisbon}), showing morning (09:00, $+5.96\text{ min}$) and evening (18:00, $+7.39\text{ min}$) rush-hour peaks.}
+    \label{fig:diurnal}
+\end{figure}
+
+\subsection{Corridor-Level Vulnerability Analysis}
+Ranking routes with at least $100$ executed trips (Table~\ref{tab:top_routes} and Fig.~\ref{fig:routes}) reveals a clear pattern: all four most delayed routes are urban circular lines running through central Porto and hospital/university districts---Lines~300 ($+18.48\text{ min}$ mean delay, 87.5\% late), 302 ($+17.67\text{ min}$, 91.9\% late), 303 ($+15.25\text{ min}$, 87.2\% late), and 301 ($+12.71\text{ min}$, 78.2\% late). Unlike point-to-point routes that reset delays during layovers at end stops, circular routes carry traffic disruptions forward across loops.
+
+The rest of the top ten consists of major radial, airport, and inter-municipal lines: airport Line~601 has the highest late rate in the group at $95.7\%$ ($+11.42\text{ min}$ across $1{,}002$ trips), followed by Lines~401 ($+10.79\text{ min}$, 90.2\% late), 403 ($+10.21\text{ min}$), 801 ($+9.42\text{ min}$, 91.3\% late), 704 ($+9.26\text{ min}$), and coastal Line~500 ($+9.01\text{ min}$ across $1{,}827$ trips).
+
+\begin{table}[htbp]
+\caption{Top 10 Most Delayed STCP Routes ($\ge 100$ Executed Trips)}
+\label{tab:top_routes}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+\textbf{Line} & \textbf{Corridor Description} & \textbf{Trips} & \textbf{Mean Delay} & \textbf{Late \%} \\
+\midrule
+\textbf{300} & Circ.\ Hosp.\ S.\ Jo\~ao--Aliados & 461 & +18.48 min & 87.5\% \\
+\textbf{302} & Circ.\ Aliados--Dami\~ao de G\'ois & 464 & +17.67 min & 91.9\% \\
+\textbf{303} & Circ.\ P\c{c}.\ Liberdade--Constitui\c{c}\~ao & 421 & +15.25 min & 87.2\% \\
+\textbf{301} & Circ.\ Hosp.\ S.\ Jo\~ao--S\'a da Bandeira & 472 & +12.71 min & 78.2\% \\
+\textbf{601} & Cordoaria--Aeroporto (MAR) & 1,002 & +11.42 min & 95.7\% \\
+\textbf{401} & Bolh\~ao--S.\ Roque & 1,243 & +10.79 min & 90.2\% \\
+\textbf{403} & Boavista--Campanh\~a & 476 & +10.21 min & 81.7\% \\
+\textbf{801} & Cordoaria--S.\ Pedro da Cova & 1,513 & +9.42 min & 91.3\% \\
+\textbf{704} & Boavista--Codiceira & 1,519 & +9.26 min & 79.4\% \\
+\textbf{500} & P\c{c}.\ Liberdade--Matosinhos & 1,827 & +9.01 min & 84.9\% \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{fig4_route_delays.png}
+    \caption{Mean arrival delay and late-arrival share for the ten most delayed STCP routes ($\ge 100$ trips), showing much higher delays on circular lines (300--303) than on radial corridors.}
+    \label{fig:routes}
+\end{figure}
+
+\section{Machine Learning Benchmark Tasks and Limitations}
+
+\subsection{Example Machine Learning Tasks}
+The three Parquet tables directly support several standard machine learning benchmarks without needing extra GTFS joins:
+\begin{enumerate}
+    \item \textbf{Arrival-Time and Delay Prediction:} Given a trip observed up to stop $k$ in \texttt{stcp\_stop\_arrivals}, predict the delay at downstream stops $k+1, k+3, \dots$ using the current delay, route, direction, stop sequence, and time of day. Chronological train/test splits across the 20 observation days prevent data leakage between trips sharing the same traffic jam.
+    \item \textbf{Live Delay Estimation from GPS Trajectories:} Using \texttt{stcp\_enriched\_telemetry}, predict current delay or arrival time at the next stop from sequences of raw GPS positions, speed ($4.36\text{ km/h}$ overall average including stops and central congestion), heading, and the delay at the last passed stop (\texttt{delay\_at\_last\_stop\_seconds}).
+    \item \textbf{End-of-Trip Delay Classification:} Using \texttt{stcp\_trip\_summaries}, classify whether an ongoing trip will finish \texttt{severely\_late} given its starting delay (\texttt{start\_delay\_seconds}), route, and departure hour, or estimate high-percentile running times ($P_{50}$--$P_{90}$) to help reallocate recovery time on circular lines 300--303.
+\end{enumerate}
+
+\subsection{Dataset Limitations}
+When working with this dataset, four practical limitations should be kept in mind:
+\begin{itemize}
+    \item \emph{Schedule Version Gap:} Because the static GTFS export (\texttt{202609010910}) is older than the October--November telemetry, trips matched via the Step~2 fallback (nearest start time within 45 minutes) may occasionally match a neighboring departure or short-turn variant if schedules changed slightly.
+    \item \emph{10-Second GPS Sampling vs.\ Stop Dwell Time:} Polling every $10\text{ s}$ introduces up to $\pm 5\text{ s}$ timing uncertainty for any stop arrival. Also, selecting the closest ping within $150\text{ m}$ captures when the bus passed the stop area, but cannot separate driving time from passenger boarding dwell time.
+    \item \emph{Midnight Window Overlap:} Using a $\pm 2\text{ h}$ buffer around each UTC day preserves continuous night trips in \texttt{stcp\_stop\_arrivals}, but creates $283$ duplicate boundary rows in \texttt{stcp\_trip\_summaries} ($71{,}901$ total rows vs.\ $71{,}618$ unique \texttt{trip\_execution\_id} values). Downstream users should deduplicate on \texttt{trip\_execution\_id}.
+    \item \emph{Missing Passenger and Weather Data:} The corpus does not include Automatic Passenger Counting (APC) ridership~\cite{patnaik2004estimation}, traffic-signal states, or weather observations; joining external weather or street-network data is left for future extensions.
+\end{itemize}
+
+\section{Conclusion}
+We presented the collection, schedule-matching pipeline, and empirical analysis of an open 10-second bus telemetry dataset for Porto's STCP transit network. By combining a free-tier cloud collector with a memory-bounded ($800\text{ MB}$) DuckDB pipeline, we resolved day-type mismatches and schedule shifts to link 98.93\% of 3,172,919 deduplicated GPS pings to planned GTFS trips and infer 2,111,513 stop arrivals across 71,618 executed trips, 71 routes, and 432 buses.
+
+Across the 20 observed days, 72.4\% of stop arrivals are late (mean delay $4.66\text{ min}$), delays double from trip origin ($+2.79\text{ min}$) to terminus ($+5.66\text{ min}$), evening rush hour peaks at $+7.39\text{ min}$ at 18:00, and circular inner-city lines (Lines~300--303) suffer the worst reliability ($+12.71$ to $+18.48\text{ min}$ mean delay). Future work will benchmark gradient-boosted and deep sequence predictors on these tables, incorporate weather and road-network features, and study schedule-buffer adjustments for circular routes.
+
+\IEEEtriggeratref{4}
+\begin{thebibliography}{00}
+\bibitem{catsetal2011} O. Cats, A. N. Larijani, H. N. Koutsopoulos, and W. Burghout, ``Impacts of holding control strategies on transit performance: Bus simulation model analysis,'' \emph{Transportation Research Record}, vol. 2216, pp. 51--58, 2011.
+\bibitem{moreira2015improving} L. Moreira-Matias, J. Mendes-Moreira, J. F. de Sousa, and J. Gama, ``Improving mass transit operations by using AVL-based systems: A survey,'' \emph{IEEE Transactions on Intelligent Transportation Systems}, vol. 16, no. 4, pp. 1636--1653, 2015.
+\bibitem{yu2011bus} B. Yu, W. H. K. Lam, and M. L. Tam, ``Bus arrival time prediction at bus stop with multiple routes,'' \emph{Transportation Research Part C: Emerging Technologies}, vol. 19, no. 6, pp. 1157--1170, 2011.
+\bibitem{altinkaya2013urban} M. Altinkaya and M. Zontul, ``Urban bus arrival time prediction: A review of computational models,'' \emph{International Journal of Recent Technology and Engineering}, Sep. 2013.
+\bibitem{fiware_ngsiv2} FIWARE Foundation, ``FIWARE-NGSI v2 Specification,'' Open Mobile Alliance / FIWARE Context Broker Technical Specification, 2019. [Online]. Available: \url{https://fiware.github.io/specifications/ngsiv2/stable/}
+\bibitem{gtfs_spec} MobilityData, ``General Transit Feed Specification (GTFS) Static Reference,'' 2024. [Online]. Available: \url{https://gtfs.org/documentation/schedule/reference/}
+\bibitem{raasveldt2019duckdb} M. Raasveldt and H. M\"uhleisen, ``DuckDB: An embeddable analytical database,'' in \emph{Proceedings of the 2019 International Conference on Management of Data (SIGMOD)}, pp. 1981--1984, 2019.
+\bibitem{moreira2016predicting} L. Moreira-Matias, O. Cats, J. Gama, J. Mendes-Moreira, and J. F. de Sousa, ``An online learning approach to eliminate bus bunching in real-time,'' \emph{Applied Soft Computing}, vol. 47, pp. 460--482, 2016.
+\bibitem{mazloumi2010using} E. Mazloumi, G. Currie, and G. Rose, ``Using GPS data to gain insight into public transport travel time variability,'' \emph{Journal of Transportation Engineering}, vol. 136, no. 7, pp. 623--631, 2010.
+\bibitem{patnaik2004estimation} J. Patnaik, S. Chien, and A. Bladikas, ``Estimation of bus arrival times using APC data,'' \emph{Journal of Public Transportation}, vol. 7, no. 1, pp. 1--20, 2004.
+\bibitem{apache_parquet} Apache Software Foundation, ``Apache Parquet Columnar Storage Format Specification,'' 2024. [Online]. Available: \url{https://parquet.apache.org/docs/}
+\bibitem{porto_urban_platform} Porto Digital, ``Porto Urban Platform FIWARE Context Broker Open Telemetry Portal,'' Municipality of Porto, Portugal, 2026. [Online]. Available: \url{https://broker.fiware.urbanplatform.portodigital.pt/}
+\end{thebibliography}
+
+\end{document}

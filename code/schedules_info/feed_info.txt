@@ -1,0 +1,2 @@
+feed_publisher_name,feed_publisher_url,feed_lang,feed_start_date,feed_end_date,feed_contact_email,feed_contact_url,feed_version
+"Sociedade de Transportes Colectivos do Porto, E.I.M., S.A",http://www.stcp.pt,pt,20260901,20260923,powerqubit@stcp.pt,http://www.stcp.pt,c0c6a89c-8af5-4b2e-87b9-8949fc95f223@202609010910

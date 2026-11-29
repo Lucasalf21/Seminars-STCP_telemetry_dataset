@@ -1,0 +1,103 @@
+{
+  "generated_at": "2026-11-05T16:01:51.351120",
+  "summary": {
+    "total_stop_arrivals": 2111513,
+    "total_trip_executions": 71618,
+    "total_routes": 71,
+    "total_buses": 432,
+    "start_date": "2026-10-15 00:00:00",
+    "end_date": "2026-11-05 00:00:00",
+    "overall_avg_delay_min": 4.66,
+    "overall_median_delay_min": 2.88,
+    "overall_late_percentage": 72.4,
+    "early_percentage": 21.6,
+    "on_time_percentage": 29.2,
+    "late_percentage": 29.0,
+    "severely_late_percentage": 20.1
+  },
+  "terminus_summary": {
+    "terminus_avg_delay_min": 5.66,
+    "terminus_late_percentage": 71.6,
+    "terminus_on_time_pct": 20.7
+  },
+  "top_delayed_routes": [
+    {
+      "route_short_name": "300",
+      "route_long_name": "CIRCULAR HOSPITAL DE S.JO\u00c3O-ALIADOS",
+      "trips_count": 461,
+      "avg_delay_min": 18.48,
+      "late_pct": 87.5
+    },
+    {
+      "route_short_name": "302",
+      "route_long_name": "CIRCULAR ALIADOS-DAMI\u00c3O DE GOIS",
+      "trips_count": 464,
+      "avg_delay_min": 17.67,
+      "late_pct": 91.9
+    },
+    {
+      "route_short_name": "303",
+      "route_long_name": "CIRCULAR PRA\u00c7A DA LIBERDADE-CONSTITUI\u00c7\u00c3O",
+      "trips_count": 421,
+      "avg_delay_min": 15.25,
+      "late_pct": 87.2
+    },
+    {
+      "route_short_name": "301",
+      "route_long_name": "CIRCULAR HOSPITAL S.JO\u00c3O-S\u00c1 DA BANDEIRA",
+      "trips_count": 472,
+      "avg_delay_min": 12.71,
+      "late_pct": 78.2
+    },
+    {
+      "route_short_name": "601",
+      "route_long_name": "CORDOARIA-AEROPORTO (Via MAR Shopping)",
+      "trips_count": 1002,
+      "avg_delay_min": 11.42,
+      "late_pct": 95.7
+    },
+    {
+      "route_short_name": "401",
+      "route_long_name": "BOLH\u00c3O-S.ROQUE",
+      "trips_count": 1243,
+      "avg_delay_min": 10.79,
+      "late_pct": 90.2
+    },
+    {
+      "route_short_name": "403",
+      "route_long_name": "BOAVISTA (CASA M\u00daSICA)-CAMPANH\u00c3",
+      "trips_count": 476,
+      "avg_delay_min": 10.21,
+      "late_pct": 81.7
+    },
+    {
+      "route_short_name": "801",
+      "route_long_name": "CORDOARIA-S.PEDRO DA COVA",
+      "trips_count": 1513,
+      "avg_delay_min": 9.42,
+      "late_pct": 91.3
+    },
+    {
+      "route_short_name": "704",
+      "route_long_name": "BOAVISTA - CODICEIRA",
+      "trips_count": 1519,
+      "avg_delay_min": 9.26,
+      "late_pct": 79.4
+    },
+    {
+      "route_short_name": "500",
+      "route_long_name": "PRA\u00c7A LIBERDADE-MATOSINHOS (MERCADO)",
+      "trips_count": 1827,
+      "avg_delay_min": 9.01,
+      "late_pct": 84.9
+    }
+  ],
+  "files": {
+    "stop_arrivals_parquet": "stcp_stop_arrivals.parquet",
+    "stop_arrivals_sample_csv": "stcp_stop_arrivals_sample.csv",
+    "trip_summaries_parquet": "stcp_trip_summaries.parquet",
+    "trip_summaries_csv": "stcp_trip_summaries.csv",
+    "enriched_telemetry_parquet": "stcp_enriched_telemetry.parquet",
+    "enriched_telemetry_sample_csv": "stcp_enriched_telemetry_sample.csv"
+  }
+}

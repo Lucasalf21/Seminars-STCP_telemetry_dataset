@@ -1,0 +1,30 @@
+[Unit]
+Description=STCP Bus Telemetry Ingestion Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=stcp
+Group=stcp
+
+ExecStart=/opt/stcp-ingestion/venv/bin/python /opt/stcp-ingestion/ingest.py
+
+Environment="STCP_DATA_DIR=/opt/stcp-ingestion/data"
+
+# Restart on failure with a 5-second delay
+Restart=on-failure
+RestartSec=5
+
+# Logging goes to journald (viewable via journalctl -u stcp-ingestion)
+StandardOutput=journal
+StandardError=journal
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/stcp-ingestion/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
